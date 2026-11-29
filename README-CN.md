@@ -28,6 +28,8 @@ p.s.刚发现 [Spaced Repetition](https://www.stephenmwangi.com/obsidian-spaced-
 - 创建带提示的填空： 会弹出弹框，以便于先录入提示. 提示后续会显示在填空中。
 - 移除填空: 移除选中文本里的所有填空.
 
+选中整个行内公式（`$…$`）或独立公式（`$$…$$`），包括两端的美元符号，再添加填空。在阅读视图中点击下划线即可揭晓公式。在实时预览中点击公式可编辑 LaTeX，编辑器下方会同步显示渲染结果。如果旧的多行公式填空在阅读视图中显示了 `</span>`，可在源码模式下选中包含标签的整个填空，重新执行一次「添加填空」。
+
 <img src="https://raw.githubusercontent.com/dearvikki/obsidian-cloze-plugin/main/assets/editor-menu.png" width="400" />
 
 然后在预览模式下，点击填空切换显隐。点击侧边 ribbon icon 小鱼，可以切换当页所有填空的显隐。注意新开阅读页面的默认显隐也会受此小鱼的状态影响。

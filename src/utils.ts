@@ -13,7 +13,7 @@ const utils = {
 	getClozeContent: (clozeEl: HTMLElement) : string => {
 		const $content = clozeEl.querySelector('.' + CLASSES.clozeContent);
 		if ($content) {
-			return $content.textContent || "";
+			return $content.getAttribute("data-cloze-answer") || $content.textContent || "";
 		}
 		return "";
 	},

@@ -80,3 +80,29 @@ u.cloze.cloze-hide{
 .modal-hint-setting input{
 	width: 100%;
 }
+
+/* Give a hidden equation the same clickable underline as a text cloze. */
+.cloze.cloze-math.cloze-hide {
+	display: inline-block;
+	min-width: var(--cloze-fixed-width);
+	min-height: 1.25em;
+	vertical-align: baseline;
+}
+.cloze-math.cloze-hide > .cloze-content {
+	display: none;
+}
+.cloze.cloze-math-block,
+.cloze.cloze-math-block.cloze-hide {
+	display: block;
+	width: fit-content;
+	margin-inline: auto;
+}
+.cloze-math.cloze-hide > .cloze-hint { position: static; }
+.cloze-formula-widget { cursor: text; }
+.cloze-formula-widget.is-block { display: block; text-align: center; }
+.cloze-formula-preview {
+	text-align: center;
+	max-height: 22vh;
+	overflow: auto;
+	padding: 4px 12px;
+}
