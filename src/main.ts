@@ -1,4 +1,4 @@
-import { App, Plugin, Menu, Editor, MarkdownView, Notice } from 'obsidian';
+import { App, Plugin, Menu, Editor, MarkdownView, Notice, editorLivePreviewField } from 'obsidian';
 import lang from './lang';
 import DEFAULT_SETTINGS, { ClozePluginSettings, HINT_STRATEGY } from './settings/settingData';
 import SettingTab from './settings/settingTab';
@@ -6,6 +6,7 @@ import HintModal from './components/modal-hint';
 import utils from './utils';
 import { ATTRS, CLASSES } from './const';
 import langs from './lang/en';
+import { paintFormula, parseFormula, unwrapClozes, wrapCloze } from './math';
 
 export default class ClozePlugin extends Plugin {
 	settings: ClozePluginSettings;
@@ -25,6 +26,10 @@ export default class ClozePlugin extends Plugin {
 		this.initEditorMenu();
 		this.initCommand();
 		this.initMarkdownPostProcessor();
+		if (editorLivePreviewField && typeof this.registerEditorExtension === 'function') {
+			const { formulaPreview } = await import('./formulaPreview');
+			this.registerEditorExtension(formulaPreview(() => this.checkTags()));
+		}
 		this.initPageClickEvent();
 		this.initNewWindowPageClickEvent();
 	}
@@ -287,25 +292,88 @@ export default class ClozePlugin extends Plugin {
 		return selectors.join(', ');
 	}
 
-	transformBracketedText = (element: HTMLElement) => {
-		const items = element.querySelectorAll("p, h1, h2, h3, h4, h5, li, td, th, code");
-		items.forEach((item: HTMLElement) => {
-			item.innerHTML = item.innerHTML.replace(/\[(.*?)\]/g, '<span class="cloze-span">$1</span>');
-		})
+	private surroundBracketedText(element: HTMLElement, pattern: RegExp) {
+		const selector = '.math, mjx-container, .cloze-span';
+		element.querySelectorAll<HTMLElement>('p, h1, h2, h3, h4, h5, li, td, th, code').forEach(item => {
+			if (item.closest(selector)) return;
+			const replacement = '<span class="cloze-span">$1</span>';
+			if (item.innerHTML.replace(pattern, replacement) === item.innerHTML) return;
+
+			// Keep Obsidian's pending math nodes while transforming the surrounding markup.
+			const protectedNodes = Array.from(item.querySelectorAll(selector))
+				.filter(node => !node.parentElement?.closest(selector));
+			let slotAttribute = 'data-cloze-slot';
+			while (item.querySelector('[' + slotAttribute + ']')) slotAttribute += '-';
+			const slots = protectedNodes.map((node, index) => {
+				const slot = item.ownerDocument.createElement('span');
+				slot.setAttribute(slotAttribute, String(index));
+				node.replaceWith(slot);
+				return slot;
+			});
+			const html = item.innerHTML;
+			const transformed = html.replace(pattern, replacement);
+			if (transformed === html) {
+				slots.forEach((slot, i) => slot.replaceWith(protectedNodes[i]));
+				return;
+			}
+			item.innerHTML = transformed;
+			item.querySelectorAll('[' + slotAttribute + ']').forEach(slot => {
+				const original = protectedNodes[Number(slot.getAttribute(slotAttribute))];
+				if (original) slot.replaceWith(original);
+			});
+		});
 	}
 
-	transformCurlyBracketedText = (element: HTMLElement) => {
-		const items = element.querySelectorAll("p, h1, h2, h3, h4, h5, li, td, th, code");
-		items.forEach((item: HTMLElement) => {
-			item.innerHTML = item.innerHTML.replace(/\{(.*?)\}/g, '<span class="cloze-span">$1</span>');
-		})
-	}
-	
+	transformBracketedText = (element: HTMLElement) => this.surroundBracketedText(element, /\[(.*?)\]/g);
+	transformCurlyBracketedText = (element: HTMLElement) => this.surroundBracketedText(element, /\{(.*?)\}/g);
+
 	renderCloze = ($cloze: HTMLElement) => {
+		if ($cloze.classList.contains(CLASSES.cloze)) return;
+		const doc = $cloze.ownerDocument;
+		const hint = doc.createElement('span');
+		const content = doc.createElement('span');
+		hint.className = CLASSES.hint;
+		content.className = CLASSES.clozeContent;
+
+		const stored = $cloze.getAttribute('data-cloze-tex');
+		const first = $cloze.firstElementChild;
+		const native = first?.matches('.math, mjx-container') && Array.from($cloze.childNodes)
+			.every(node => node === first || (node.nodeType === 3 && !node.textContent?.trim())) ? first : null;
+		const raw = !native && !first && $cloze.matches('.cloze-span')
+			? parseFormula($cloze.textContent || '') : null;
+		const formula = stored !== null ? { tex: stored, display: true } : raw;
+		if (formula) {
+			content.textContent = formula.tex;
+			$cloze.textContent = '';
+			void paintFormula(content, formula).catch(error => console.warn('Cloze formula', error));
+		} else {
+			// Obsidian can still be typesetting these exact nodes.
+			while ($cloze.firstChild) content.appendChild($cloze.firstChild);
+		}
+		if (formula || native) {
+			$cloze.classList.add('cloze-math');
+			$cloze.setAttribute('role', 'button');
+			$cloze.setAttribute('aria-label', $cloze.getAttribute(ATTRS.hint) || lang.toggle_cloze);
+			$cloze.tabIndex = 0;
+			const toggle = (event: Event) => {
+				if ($cloze.closest('.markdown-source-view')) return;
+				event.preventDefault();
+				event.stopPropagation();
+				this.setClozeOnHover($cloze, false);
+				this.toggleHide($cloze);
+			};
+			$cloze.addEventListener('click', toggle);
+			$cloze.addEventListener('keydown', event => {
+				if (!event.repeat && (event.key === 'Enter' || event.key === ' ')) toggle(event);
+			});
+			if (formula?.display || native?.matches('.math-block, [display="true"]')) {
+				$cloze.classList.add('cloze-math-block');
+			}
+			const tex = formula?.tex || native?.querySelector('mjx-math')?.getAttribute('data-latex') || native?.textContent;
+			if (tex) content.setAttribute('data-cloze-answer', tex.trim());
+		}
 		$cloze.classList.add(CLASSES.cloze);
-		$cloze.innerHTML = `<span class="cloze-hint"></span>`
-		+ `<span class="cloze-content">${$cloze.innerHTML}</span>`;
-		
+		$cloze.append(hint, content);
 		this.initHint($cloze);
 	}
 
@@ -359,6 +427,9 @@ export default class ClozePlugin extends Plugin {
 		} else {
 			target.classList.add(CLASSES.colzeHide);
 		}
+		if (target.classList.contains('cloze-math')) {
+			target.setAttribute('aria-expanded', String(!target.classList.contains(CLASSES.colzeHide)));
+		}
 	}
 
 	toggleHide(target: HTMLElement | null) {
@@ -406,27 +477,17 @@ export default class ClozePlugin extends Plugin {
 	}
 
 	addCloze = (editor: Editor, needHint?: boolean) => {
-		const currentStr = editor.getSelection();
-		const content = currentStr
-			.replace(/<span class="cloze-span">(.*?)<\/span>/g, "$1");
-		if (needHint) {
-			new HintModal(this.app, content, (hint) => {
-				const newStr = `<span class="cloze-span" data-cloze-hint="${hint}">` + content + '</span>';
-				editor.replaceSelection(newStr);
-				editor.blur();
-			}).open();
-		} else {
-			const newStr = '<span class="cloze-span">' + content + '</span>';
-			editor.replaceSelection(newStr);
+		const content = unwrapClozes(editor.getSelection());
+		const apply = (hint?: string) => {
+			editor.replaceSelection(wrapCloze(content, hint));
 			editor.blur();
-		}
+		};
+		if (needHint) new HintModal(this.app, content, apply).open();
+		else apply();
 	}
 
 	removeCloze = (editor: Editor) => {
-		const currentStr = editor.getSelection();
-		const newStr = currentStr
-			.replace(/<span.*?class="cloze-span".*?>(.*?)<\/span>/g, "$1");
-		editor.replaceSelection(newStr);
+		editor.replaceSelection(unwrapClozes(editor.getSelection()));
 	};
 
 	revealMoreHint = ($cloze: HTMLElement) => {

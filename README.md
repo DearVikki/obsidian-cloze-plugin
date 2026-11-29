@@ -26,6 +26,8 @@ Select any text and right-click to open the Editor Menu.
 - Create cloze with hint: You will be prompted to input a hint for the cloze first.
 - Remove cloze: Batch remove clozes from the selected text.
 
+Select an entire `$…$` or `$$…$$` formula, including its delimiters, to create a formula cloze. In reading view, click the underline to reveal the equation. In Live Preview, click the rendered equation to edit its TeX. A preview appears below the editor while the cursor is inside the cloze. For an older multiline cloze that displays `</span>` in reading view, select the entire cloze in Source mode and apply **Create cloze** again.
+
 <img src="https://raw.githubusercontent.com/dearvikki/obsidian-cloze-plugin/main/assets/editor-menu.png" width="400" />
 
 Afterwards in the reading mode, you can toggle the visibility of a cloze area by just clicking it. If you want to toggle the visibility of all clozes, click on the ribbon icon --- the small fish.
